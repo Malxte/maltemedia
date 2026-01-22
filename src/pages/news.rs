@@ -11,6 +11,12 @@ extern "C" {
     async fn invoke(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
 }
 
+#[derive(PartialEq, Clone, Copy)]
+pub enum NewsMode {
+    Ai,
+    Rss,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct NewsArticle {
@@ -20,9 +26,13 @@ pub struct NewsArticle {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ApiKeyArgs {
+struct StringArgs {
     pub key: String,
+}
+
+#[derive(Serialize)]
+struct UrlArgs {
+    pub url: String,
 }
 
 #[function_component(News)]
@@ -30,26 +40,36 @@ pub fn news() -> Html {
     let articles = use_state(|| None::<Vec<NewsArticle>>);
     let error_msg = use_state(|| None::<String>);
     let show_config = use_state(|| false);
+    let current_mode = use_state(|| NewsMode::Ai);
     let api_key_ref = use_node_ref();
+    let rss_url_ref = use_node_ref();
 
     let load_news = {
         let articles = articles.clone();
         let error_msg = error_msg.clone();
+        let current_mode = current_mode.clone();
+
         Callback::from(move |_e: MouseEvent| {
             let articles = articles.clone();
             let error_msg = error_msg.clone();
+            let mode = *current_mode;
 
             articles.set(None);
             error_msg.set(None);
 
             spawn_local(async move {
-                match invoke("fetch_ai_news", JsValue::NULL).await {
+                let command = match mode {
+                    NewsMode::Ai => "fetch_ai_news",
+                    NewsMode::Rss => "fetch_rss_news",
+                };
+
+                match invoke(command, JsValue::NULL).await {
                     Ok(res) => match serde_wasm_bindgen::from_value::<Vec<NewsArticle>>(res) {
                         Ok(new_news) => articles.set(Some(new_news)),
                         Err(e) => error_msg.set(Some(format!("Datenfehler: {}", e))),
                     },
                     Err(e) => {
-                        let msg = e.as_string().unwrap_or_else(|| "API Fehler".into());
+                        let msg = e.as_string().unwrap_or_else(|| "Fehler beim Laden".into());
                         error_msg.set(Some(msg));
                     }
                 }
@@ -57,23 +77,37 @@ pub fn news() -> Html {
         })
     };
 
-    let save_key = {
+    let save_settings = {
         let show_config = show_config.clone();
         let api_key_ref = api_key_ref.clone();
+        let rss_url_ref = rss_url_ref.clone();
         let load_news = load_news.clone();
+
         Callback::from(move |_| {
-            let input = api_key_ref.cast::<HtmlInputElement>().unwrap();
-            let key = input.value();
+            let key = api_key_ref.cast::<HtmlInputElement>().unwrap().value();
+            let url = rss_url_ref.cast::<HtmlInputElement>().unwrap().value();
             let show_config_handle = show_config.clone();
             let load_news_handle = load_news.clone();
 
             spawn_local(async move {
-                let args = serde_wasm_bindgen::to_value(&ApiKeyArgs { key }).unwrap();
-                if invoke("save_openrouter_key", args).await.is_ok() {
-                    show_config_handle.set(false);
-                    load_news_handle.emit(MouseEvent::new("click").unwrap());
-                }
+                let key_args = serde_wasm_bindgen::to_value(&StringArgs { key }).unwrap();
+                let url_args = serde_wasm_bindgen::to_value(&UrlArgs { url }).unwrap();
+
+                let _ = invoke("save_openrouter_key", key_args).await;
+                let _ = invoke("save_rss_url", url_args).await;
+
+                show_config_handle.set(false);
+                load_news_handle.emit(MouseEvent::new("click").unwrap());
             });
+        })
+    };
+
+    let switch_mode = {
+        let current_mode = current_mode.clone();
+        let load_news = load_news.clone();
+        Callback::from(move |mode: NewsMode| {
+            current_mode.set(mode);
+            load_news.emit(MouseEvent::new("click").unwrap());
         })
     };
 
@@ -85,17 +119,33 @@ pub fn news() -> Html {
         });
     }
 
+    let mode = *current_mode;
     let is_config_visible = *show_config;
-    let toggle_config_handle = show_config.clone();
-    let current_error = (*error_msg).clone();
-    let articles_list = (*articles).clone();
 
     html! {
         <div class="feed-container">
             <div class="feed-header">
-                <h1 class="feed-title">{"📰 KI News"}</h1>
-                <div style="display: flex; gap: 10px;">
-                    <button class="reload-btn" onclick={move |_| toggle_config_handle.set(!is_config_visible)}>
+                <h1 class="feed-title">
+                    { if mode == NewsMode::Ai { "📰 KI News" } else { "📻 RSS Feed" } }
+                </h1>
+
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <div class="mode-switch">
+                        <button
+                            class={if mode == NewsMode::Ai { "switch-btn active-ai" } else { "switch-btn" }}
+                            onclick={let switch = switch_mode.clone(); move |_| switch.emit(NewsMode::Ai)}
+                        >
+                            {"KI"}
+                        </button>
+                        <button
+                            class={if mode == NewsMode::Rss { "switch-btn active-rss" } else { "switch-btn" }}
+                            onclick={let switch = switch_mode.clone(); move |_| switch.emit(NewsMode::Rss)}
+                        >
+                            {"RSS"}
+                        </button>
+                    </div>
+
+                    <button class="reload-btn" onclick={let sc = show_config.clone(); move |_| sc.set(!*sc)}>
                         {"⚙️"}
                     </button>
                     <button class="reload-btn" onclick={load_news.clone()}>
@@ -105,39 +155,54 @@ pub fn news() -> Html {
             </div>
 
             if is_config_visible {
-                <div class="post-card" style="border-color: #4a90e2; animation: slideIn 0.3s ease;">
-                    <h3 style="margin-top: 0;">{"Modell: OpenRouter"}</h3>
-                    <input
-                        ref={api_key_ref}
-                        type="password"
-                        placeholder="OpenRouter API Key..."
-                        class="recipient-input"
-                        style="margin-bottom: 12px;"
-                    />
-                    <button class="reload-btn-large" onclick={save_key}>{"Key Speichern"}</button>
+                <div class="config-panel">
+                    <h3>{"Einstellungen"}</h3>
+                    <div style="margin-bottom: 10px;">
+                        <label style="font-size: 0.7rem; color: #4a90e2; display: block; margin-bottom: 4px;">{"OPENROUTER KEY"}</label>
+                        <input
+                            ref={api_key_ref}
+                            type="password"
+                            placeholder="sk-or-v1-..."
+                            class="config-input"
+                        />
+                    </div>
+                    <div style="margin-bottom: 15px;">
+                        <label style="font-size: 0.7rem; color: #facc15; display: block; margin-bottom: 4px;">{"RSS URL"}</label>
+                        <input
+                            ref={rss_url_ref}
+                            type="text"
+                            placeholder="https://zum-rss-feed.xml"
+                            class="config-input"
+                        />
+                    </div>
+                    <button class="save-btn" onclick={save_settings}>{"Alles Speichern"}</button>
                 </div>
             }
 
             {
-                if let Some(msg) = current_error {
+                if let Some(msg) = (*error_msg).clone() {
                     html! {
-                        <div class="post-card" style="border-color: #ef4444;">
-                            <p style="color: #ef4444; margin: 0;">{ format!("⚠️ {}", msg) }</p>
+                        <div class="error-card">
+                            <p>{ format!("⚠️ {}", msg) }</p>
                         </div>
                     }
-                } else if let Some(list) = articles_list {
+                } else if let Some(list) = (*articles).clone() {
                     html! {
                         <div class="posts-list">
-                            { for list.iter().map(|a| html! { <NewsCard article={a.clone()} /> }) }
+                            { for list.iter().map(|a| html! { <NewsCard article={a.clone()} mode={mode} /> }) }
                             <div class="footer-action">
                                 <button class="reload-btn-large" onclick={load_news}>
-                                    {"Mehr News generieren"}
+                                    { if mode == NewsMode::Ai { "Mehr News generieren" } else { "Feed aktualisieren" } }
                                 </button>
                             </div>
                         </div>
                     }
                 } else {
-                    html! { <p class="status-msg">{"KI schreibt gerade News..."}</p> }
+                    html! {
+                        <p class="status-msg">
+                            { if mode == NewsMode::Ai { "KI schreibt gerade News..." } else { "RSS Feeds werden geladen..." } }
+                        </p>
+                    }
                 }
             }
         </div>
@@ -147,13 +212,14 @@ pub fn news() -> Html {
 #[derive(Properties, PartialEq)]
 pub struct NewsProps {
     pub article: NewsArticle,
+    pub mode: NewsMode,
 }
 
 #[function_component(NewsCard)]
 pub fn news_card(props: &NewsProps) -> Html {
     let a = &props.article;
+    let mode = props.mode;
 
-    // Markdown zu HTML konvertieren
     let markdown_html = {
         let mut options = Options::empty();
         options.insert(Options::ENABLE_STRIKETHROUGH);
@@ -163,22 +229,16 @@ pub fn news_card(props: &NewsProps) -> Html {
         html_output
     };
 
-    // Das HTML sicher in ein AttrValue packen
-    let div = web_sys::window()
-        .unwrap()
-        .document()
-        .unwrap()
-        .create_element("div")
-        .unwrap();
-    div.set_inner_html(&markdown_html);
-
     html! {
         <div class="post-card">
             <div class="post-header">
-                <span class="post-author" style="color: #facc15;">{ &a.author }</span>
-                <span class="post-date">{"AI Generated"}</span>
+                <span class="post-author" style={if mode == NewsMode::Ai { "color: #4a90e2;" } else { "color: #facc15;" }}>
+                    { &a.author }
+                </span>
+                <span class="post-date">
+                    { if mode == NewsMode::Ai { "✨ AI Generated" } else { "📡 RSS Source" } }
+                </span>
             </div>
-            // Hier nutzen wir das div-Element von oben als VNode
             <div class="post-content markdown-body">
                 { Html::from_html_unchecked(AttrValue::from(markdown_html)) }
             </div>

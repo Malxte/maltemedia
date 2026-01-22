@@ -11,6 +11,8 @@ pub fn run() {
             home::fetch_nostr_posts,
             news::save_openrouter_key,
             news::fetch_ai_news,
+            news::fetch_rss_news,
+            news::save_rss_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
