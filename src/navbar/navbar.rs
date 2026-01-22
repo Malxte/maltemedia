@@ -23,10 +23,10 @@ pub fn navbar() -> Html {
             </Link<Route>>
 
             <Link<Route>
-                to={Route::Chat}
-                classes={classes!("nav-link", if route == Route::Chat { "active" } else { "" })}
+                to={Route::Greet}
+                classes={classes!("nav-link", if route == Route::Greet { "active" } else { "" })}
             >
-                { "Chat" }
+                { "Greet" }
             </Link<Route>>
         </nav>
     }
