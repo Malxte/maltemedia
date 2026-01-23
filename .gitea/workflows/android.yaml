@@ -1,43 +1,34 @@
-name: Android Build (Xiaomi)
+name: Android Build Cargo Final
 on: [push]
+
+# Wir pinnen den Runner auf deinen Projektpfad aus den Logs
+defaults:
+  run:
+    working-directory: Bytemalte/marstemedia
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
     container:
-      image: node:20-bookworm
+      # Wir nutzen ein Rust-Image als Basis, da du kein Node brauchst
+      image: rust:1.75-bookworm
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
         with:
-          # Wir erzwingen den Checkout ohne Unterverzeichnis-Verschachtelung
           path: "."
-
-      - name: Find and Move to Root
-        run: |
-          # Zeige uns, wo wir wirklich sind
-          echo "Aktuelles Verzeichnis: $(pwd)"
-          # Suche die package.json und wechsle dorthin
-          PROJECT_ROOT=$(find /workspace -name "package.json" -exec dirname {} \;)
-          echo "Projekt gefunden in: $PROJECT_ROOT"
-          # Wir listen den Inhalt auf, um sicher zu sein
-          ls -la $PROJECT_ROOT
 
       - name: Install System Dependencies
         run: |
           apt-get update
-          apt-get install -y \
-            build-essential curl wget file libssl-dev pkg-config \
-            openjdk-17-jdk git unzip libgtk-3-dev webkit2gtk-4.1 \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev python3
+          apt-get install -y build-essential curl wget file libssl-dev pkg-config openjdk-17-jdk git unzip libgtk-3-dev webkit2gtk-4.1 libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev python3
 
-      - name: Install Rust
+      - name: Setup Rust Target
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
-          export PATH="$HOME/.cargo/bin:$PATH"
           rustup target add aarch64-linux-android
+          # Installiert das Tauri CLI direkt über Cargo
+          cargo install tauri-cli
 
       - name: Setup Android SDK
         run: |
@@ -54,34 +45,20 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_HOME/ndk/25.1.8937393" >> $GITHUB_ENV
 
-      - name: Install Node Dependencies
-        # Wir erzwingen hier den Pfad, falls npm ihn nicht automatisch findet
+      - name: Build Android APK (Cargo)
         run: |
-          if [ -f "package.json" ]; then
-            npm install
-          else
-            echo "Suche package.json tiefer..."
-            cd $(find . -name "package.json" -exec dirname {} \;) && npm install
-          fi
-
-      - name: Build Android APK
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
           export NDK_HOME=$HOME/android-sdk/ndk/25.1.8937393
-
-          # Falls wir in einem Unterordner bauen müssen
-          TARGET_DIR=$(find . -name "package.json" -exec dirname {} \;)
-          cd $TARGET_DIR
-
+          # Initialisierung falls nötig
           if [ ! -d "src-tauri/gen/android" ]; then
-            npx tauri android init
+            cargo tauri android init
           fi
-          npx tauri android build --target aarch64
+          # Der eigentliche Build für dein Xiaomi
+          cargo tauri android build --target aarch64
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Xiaomi-Release-APK
-          path: "**/build/outputs/apk/release/*.apk"
+          name: Xiaomi-App-Cargo
+          path: "src-tauri/gen/android/app/build/outputs/apk/release/*.apk"
