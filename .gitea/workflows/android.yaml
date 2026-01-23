@@ -5,7 +5,6 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     container:
-      # Wir nutzen Node als Basis, installieren aber Rust und Android SDK manuell
       image: node:20-bookworm
 
     steps:
@@ -13,12 +12,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
-          # Wichtig für Zugriff auf dein privates marstemedia Repo
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Manual Clone easy-nostr
         run: |
-          # Klonen des privaten easy-nostr Crates in den von Tauri/Cargo erwarteten Pfad
           git clone https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@gitea.malxte.de/Bytemalte/easy-nostr.git src-tauri/easy-nostr
 
       - name: Install System Dependencies
@@ -31,12 +28,10 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           export PATH="$HOME/.cargo/bin:$PATH"
-          # Wir brauchen wasm32 für Yew (Frontend) und aarch64 für das Handy (Backend)
           rustup target add aarch64-linux-android wasm32-unknown-unknown
 
       - name: Install Trunk & Tauri-CLI
         run: |
-          # Schnelle Installation der Binaries statt Kompilierung aus dem Source
           wget -qO- https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xzf- -C /usr/local/bin
           wget -qO- https://github.com/tauri-apps/tauri/releases/latest/download/cargo-tauri-x86_64-unknown-linux-gnu.tgz | tar -xzf- -C /usr/local/bin
           chmod +x /usr/local/bin/trunk /usr/local/bin/cargo-tauri
@@ -49,7 +44,6 @@ jobs:
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip
           unzip -q commandlinetools-linux-9477386_latest.zip
           mv cmdline-tools latest
-          # Akzeptieren der Lizenzen und Installieren der nötigen NDK/Build-Tools
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_HOME "platform-tools" "platforms;android-33" "build-tools;33.0.1" "ndk;25.1.8937393"
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_HOME/ndk/25.1.8937393" >> $GITHUB_ENV
@@ -60,7 +54,7 @@ jobs:
           export ANDROID_HOME=$HOME/android-sdk
           export NDK_HOME=$ANDROID_HOME/ndk/25.1.8937393
 
-          # 1. Frontend mit Trunk bauen (erzeugt das WASM-Paket für Yew)
+          # 1. Frontend mit Trunk bauen
           trunk build --release
 
           # 2. Android APK bauen
@@ -68,14 +62,14 @@ jobs:
             cargo-tauri android init
           fi
 
-          # Fix: --apk benötigt den expliziten Wert 'true'
           cargo-tauri android build --target aarch64 --apk true
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+        # Downgrade auf v3, da v4 auf Gitea/GHES oft nicht funktioniert
+        uses: actions/upload-artifact@v3
         with:
           name: Xiaomi-App
-          # Durchsucht alle Unterordner nach der fertigen APK
-          path: "src-tauri/gen/android/**/*.apk"
+          # v3 unterstützt Wildcards etwas anders, daher geben wir den Pfad präzise an
+          path: src-tauri/gen/android/app/build/outputs/apk/release/*.apk
