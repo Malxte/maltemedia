@@ -16,7 +16,6 @@ jobs:
 
       - name: Manual Clone easy-nostr
         run: |
-          # Wir klonen easy-nostr direkt dorthin, wo es laut deinem Log erwartet wird
           git clone https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@gitea.malxte.de/Bytemalte/easy-nostr.git src-tauri/easy-nostr
 
       - name: Install System Dependencies
@@ -29,7 +28,6 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           export PATH="$HOME/.cargo/bin:$PATH"
-          # WICHTIG: Beide Targets hinzufügen
           rustup target add aarch64-linux-android wasm32-unknown-unknown
 
       - name: Install Trunk & Tauri-CLI
@@ -47,28 +45,25 @@ jobs:
           unzip -q commandlinetools-linux-9477386_latest.zip
           mv cmdline-tools latest
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_HOME "platform-tools" "platforms;android-33" "build-tools;33.0.1" "ndk;25.1.8937393"
-
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "NDK_HOME=$ANDROID_HOME/ndk/25.1.8937393" >> $GITHUB_ENV
 
       - name: Build and Compile
         run: |
-          # Pfade für Rust und Android sicherstellen
           export PATH="$HOME/.cargo/bin:$PATH"
           export ANDROID_HOME=$HOME/android-sdk
           export NDK_HOME=$ANDROID_HOME/ndk/25.1.8937393
 
-          # 1. Frontend mit Trunk bauen (benötigt wasm32-unknown-unknown)
+          # 1. Frontend mit Trunk bauen
           trunk build --release
 
           # 2. Android APK bauen
-          # Falls Tauri noch nicht für Android initialisiert ist:
           if [ ! -d "src-tauri/gen/android" ]; then
             cargo-tauri android init
           fi
 
-          # Build Befehl für 64-Bit Android (Xiaomi Redmi Note 10 Pro)
-          cargo-tauri android build --target aarch64
+          # --apk sorgt dafür, dass Tauri eine APK statt eines AAB erzeugt
+          cargo-tauri android build --target aarch64 --apk
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
 
@@ -76,4 +71,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Xiaomi-App
-          path: "src-tauri/gen/android/app/build/outputs/apk/release/*.apk"
+          # Wir nutzen einen Wildcard-Pfad, der tiefer sucht, um die Datei sicher zu finden
+          path: "src-tauri/gen/android/**/*.apk"
