@@ -63,9 +63,8 @@ jobs:
             cargo-tauri android init
           fi
 
-          # 3. Android Build - Korrigierte Syntax
-          # Wir nutzen --apk und hängen Cargo-Optionen nach dem -- an
-          cargo-tauri android build --target aarch64 --apk -- --release
+          # 3. Android Build - Syntax mit explizitem true und release-forwarding
+          cargo-tauri android build --target aarch64 --apk true -- --release
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
 
@@ -78,4 +77,5 @@ jobs:
         uses: actions/upload-artifact@v3
         with:
           name: Xiaomi-App
+          # Wir nutzen weiterhin das rekursive Pattern für maximale Sicherheit
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
