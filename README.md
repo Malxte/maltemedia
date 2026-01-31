@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="public/logo.png" alt="Maltemedia Logo" width="150">
+</p>
+
 # 📰 Maltemedia
 
 ![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)
