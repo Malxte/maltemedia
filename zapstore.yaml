@@ -17,4 +17,4 @@ relays:
   - "wss://nostr.mom"
   - "wss://snort.social"
 
-icon_url: "https://gitea.malxte.de/Bytemalte/marstemedia/src/branch/main/public/logo.png"
+icon_url: "https://gitea.malxte.de/Bytemalte/marstemedia/raw/branch/main/public/logo.png"
