@@ -13,6 +13,8 @@ relays:
   - "wss://relay.zapstore.dev"
   - "wss://relay.malxte.de"
   - "wss://relay.primal.net"
-  - "wss://releay.damus.io"
+  - "wss://relay.damus.io"
   - "wss://nostr.mom"
   - "wss://snort.social"
+
+icon_url: "https://gitea.malxte.de/Bytemalte/marstemedia/src/branch/main/public/logo.png"
